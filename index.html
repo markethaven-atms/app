@@ -1,4 +1,8 @@
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>ATMS</title>
-<body style="font-family:-apple-system,Helvetica;background:#0b0f1c;color:#e9eef7;text-align:center;padding:60px 20px">
-<h1>ATMS</h1><p>Not set up yet. Nothing here can trade.</p>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src wss://atms-api.slh1.com">
+<title>ATMS</title>
+<body style="font-family:-apple-system,Helvetica;background:#0b0f1c;color:#e9eef7;text-align:center;padding:40px 20px">
+<h1>ATMS</h1><p>Connection test only. Nothing here can trade.</p>
+<button id="b" style="font-size:22px;padding:14px 28px">Send test message</button>
+<pre id="o" style="font-size:15px;white-space:pre-wrap;word-break:break-all;text-align:left"></pre>
+<script src="socket.io.min.js"></script><script src="config.js"></script><script src="seal.js"></script><script src="app.js"></script>
