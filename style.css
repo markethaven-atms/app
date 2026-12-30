@@ -50,3 +50,17 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space-ar
 .tall{max-height:260px;overflow:auto}.scroll td,.scroll th{white-space:nowrap}
 .holds{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:8px;font-size:13px;color:var(--mute)}.holds .step{display:inline-flex;align-items:center;margin-right:10px}.holds .step button{padding:5px 9px}.holds output{min-width:38px;text-align:center;color:#fff}
 .views{display:flex;gap:8px;justify-content:center}.views a{text-decoration:none;color:inherit;padding:8px 14px}
+#candles{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+#score{touch-action:pan-y;-webkit-user-select:none;user-select:none}.extremes{margin-bottom:6px;font-size:12px}.extremes div{display:flex;flex-wrap:wrap;gap:2px 12px}.extremes small{min-width:66px}.extremes .up{color:#4a73d9}.extremes .down{color:#d9482b}
+.holds .group{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.holds .step{margin-right:4px}#ms-head h2{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}#ms-head .key{white-space:nowrap;margin:0}
+nav a{color:#8d99b3;font:13px -apple-system,sans-serif;text-decoration:none;text-align:center;align-self:center}@media(min-width:1000px){nav a{align-self:stretch;margin-top:auto;padding:10px 0}}
+/* one cell of the grid: the chart takes the room, the rest is folded away behind Controls */
+body.cell nav,body.cell .under,body.cell .legend,body.cell .head{display:none!important}
+body.cell main{margin:0!important;max-width:none!important;padding:4px 6px!important}
+body.cell.folded .holds,body.cell.folded #ohlc{display:none}
+body.cell .tabs,body.cell .bar,body.cell .panel,body.cell h2{margin-top:0;margin-bottom:4px}
+body.cell .panel{padding:4px 8px}body.cell .counts{font-size:13px}body.cell .extremes{margin:0;font-size:11px}
+body.cell #candles{height:calc(100vh - 290px)!important;min-height:140px!important}body.cell #score{height:90px!important}
+body.cell.folded .bar .seg:has([data-price]),body.cell.folded .bar .seg:has([data-zoom]){display:none}
+.layouts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.layouts .pair{display:inline-flex;gap:2px}.layouts .btn{width:auto;margin:0;padding:6px 12px}.layouts input{width:150px;margin:0;padding:6px 8px;color:#fff;background:none;border:1px solid var(--line);border-radius:6px}
+body.noms .panel:has(>#score),body.noms section:has(#ms-head){display:none}body.cell.noms #candles{height:calc(100vh - 150px)!important}

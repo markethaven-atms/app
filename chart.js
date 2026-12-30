@@ -139,7 +139,10 @@ function times(g, from, to, x, w, h, labels = true) {
 }
 export function drawCandles(canvas, data, view) {
   const { g, w, h } = surface(canvas), days = sessions(data), all = series(data, view.interval);
-  const [a, z] = windowOf(all.length, view.count, view.pan), bars = all.slice(a, z), cut = s => s.slice(a, z);
+  const boxes = view.show["Value area"];
+  const column = boxes ? todayWidth(w - AXIS, TPO) : 0, plot = w - AXIS - column;
+  const count = view.clip?.on ? Math.min(view.count, Math.max(10, Math.floor(plot / view.clip.px))) : view.count;
+  const [a, z] = windowOf(all.length, count, view.pan), bars = all.slice(a, z), cut = s => s.slice(a, z);
   const types = cut(candleTypes(all)), at = study => { const s = days.flatMap(study); return all.map(b => s[b.to - 1]); }, extra = [];
   // line colours are the server chart's
   if (view.show.TWAP) extra.push([cut(at(twap)), "#d500f9", "TWAP"]);
@@ -149,9 +152,7 @@ export function drawCandles(canvas, data, view) {
   const day = profile(data.bars), marks = [];
   // value area: three days behind the candles and today's, still being built, in its own column on the right
   // one layout at every zoom, as the server chart has it: the candles run over the dated boxes
-  const boxes = view.show["Value area"];
   const periods = [...aggregate(data.pre, 30), ...aggregate(data.bars, 30)], collapsed = view.show["Collapse TPO"];
-  const column = boxes ? todayWidth(w - AXIS, TPO) : 0, plot = w - AXIS - column;
   const past = boxes ? days.slice(-4, -1).map(s => ({ ...profile(s), open: s[0].o, close: s[s.length - 1].c })) : [];
   const t = view.show.Trades ? data.trade : null;
   const levels = t ? [[t.target, "#2fd47a", "Target"], [t.entry, "#e9eef7", "Entry"], [t.stop, "#ff5a4f", "Stop"]] : [];
@@ -261,10 +262,30 @@ export function drawCandles(canvas, data, view) {
   }
   g.textAlign = "left";
   const tag = bars[bars.length - 1].c; g.fillStyle = "#e9eef7"; const tagAt = Math.max(8, Math.min(h - FOOT - 8, y(tag))); g.fillRect(w - AXIS + 2, tagAt - 8, AXIS - 2, 16); g.fillStyle = "#0a0d14"; g.fillText(tag.toFixed(2), w - AXIS + 6, tagAt);
-  return { step, inset: column, from: first - (days.length - 1) * SESSION, to: end - (days.length - 1) * SESSION }; // minutes of today
+  // the crosshair: the candle under the finger, its numbers, and the price at that height
+  let crossX, crossMinute;
+  const sent = view.cross?.minute, due = (days.length - 1) * SESSION + sent;
+  const under = !view.cross ? -1 : sent != null ? bars.findIndex(b => b.from <= due && due < b.to) : Math.max(0, Math.min(bars.length - 1, Math.floor(view.cross.x / step)));
+  if (under >= 0) {
+    const i = under, b = bars[i], cy = view.cross.y == null ? null : Math.max(0, Math.min(h - FOOT, view.cross.y));
+    const day = Math.floor(b.from / SESSION), when = `${day < days.length - 1 ? datesBack(days.length - 1)[day] : "Today"} ${clock(b.from % SESSION)}`;
+    crossX = x(i); crossMinute = b.to - 1 - (days.length - 1) * SESSION; // minute of today; before today is negative
+    g.font = "11px -apple-system, sans-serif"; g.textAlign = "left"; g.textBaseline = "middle";
+    g.setLineDash([3, 3]); g.strokeStyle = "#e9eef7"; g.beginPath(); g.moveTo(crossX, 0); g.lineTo(crossX, h - FOOT); if (cy !== null) { g.moveTo(0, cy); g.lineTo(w - AXIS, cy); } g.stroke(); g.setLineDash([]);
+    const tag = (text, left, top, width) => { g.fillStyle = "#e9eef7"; g.fillRect(left, top, width, 16); g.fillStyle = "#0a0d14"; g.fillText(text, left + 4, top + 8); };
+    if (cy !== null) tag((lo + (h - FOOT - cy) / (h - FOOT) * (hi - lo)).toFixed(2), w - AXIS + 2, Math.max(0, Math.min(h - FOOT - 16, cy - 8)), AXIS - 2);
+    const wide = g.measureText(when).width + 8;
+    tag(when, Math.max(0, Math.min(w - AXIS - wide, crossX - wide / 2)), h - FOOT + 1, wide);
+    const rows = [[when, "#fff"], ...[["Open", b.o], ["High", b.h], ["Low", b.l], ["Close", b.c]].map(([n, v]) => [`${n} ${v.toFixed(2)}`, "#e9eef7"]),
+      ...extra.map(([values, color, name]) => [`${name} ${values[i].toFixed(2)}`, color])];
+    const width = Math.max(...rows.map(r => g.measureText(r[0]).width)) + 14, left = crossX > plot / 2 ? 4 : Math.max(4, w - AXIS - width - 4);
+    g.fillStyle = "rgba(10,13,20,.92)"; g.fillRect(left, 4, width, rows.length * 15 + 8);
+    rows.forEach(([text, color], n) => { g.fillStyle = color; g.fillText(text, left + 7, 16 + n * 15); });
+  }
+  return { step, count, crossX, crossMinute, inset: column, from: first - (days.length - 1) * SESSION, to: end - (days.length - 1) * SESSION }; // minutes of today
 }
 // Marketscore as the live page shows it: fixed -50 to 100, zero line, each side filled to zero.
-export function drawScore(canvas, market, from = 0, to = market.up.length, inset = 0) {
+export function drawScore(canvas, market, from = 0, to = market.up.length, inset = 0, mark) {
   const { g, w, h } = surface(canvas), y = v => (h - FOOT - 4) - (v + 50) / 150 * (h - FOOT - 8), x = m => (m - from) / Math.max(1, to - from) * (w - AXIS - inset);
   times(g, from, to, x, w, h);
   for (let v = -50; v <= 100; v += 25) { g.fillStyle = v === 0 ? "#59647c" : "#2a3246"; g.fillRect(0, y(v), w - AXIS, 1); if (v % 50 === 0) { g.fillStyle = "#8a93a6"; g.fillText(String(v), w - AXIS + 6, y(v)); } }
@@ -274,6 +295,7 @@ export function drawScore(canvas, market, from = 0, to = market.up.length, inset
     path(g, values, at, y); g.lineTo(at(values.length - 1), y(0)); g.lineTo(at(0), y(0)); g.closePath(); g.fillStyle = fill; g.fill();
     path(g, values, at, y); g.strokeStyle = color; g.lineWidth = 1.6; g.stroke();
   }
+  if (mark !== undefined) { g.fillStyle = "#e9eef7"; g.fillRect(mark, 0, 1, h - FOOT); }
   const tags = [[market.up, "#4a73d9"], [market.down, "#d9482b"]].map(([line, color]) => ({ v: line[Math.max(0, Math.min(line.length, to) - 1)], color })).sort((p, q) => q.v - p.v);
   let below = 0;
   for (const t of tags) {

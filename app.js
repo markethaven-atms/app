@@ -9,7 +9,8 @@ import { VIEWS } from "./views.js";
 const STEP = { ES: 2.5, NQ: 10, RTY: 1, YM: 20, AMD: 1, NVDA: 1 }; // points per arrow press
 const root = document.getElementById("root"), nav = document.querySelector("nav");
 const data = Object.fromEntries(TICKERS.map(t => [t, sample(t)]));
-const state = { tab: "home", ticker: "NQ", interval: 1, depth: 120, pan: 0, zoomY: 1, offY: 0,
+const state = { tab: "home", ticker: "NQ", interval: 1, depth: 120, pan: 0, zoomY: 1, offY: 0, cross: null,
+  clip: { on: innerWidth < 700, px: 4 }, // left side: keep candles this wide and let older ones run off
   // per ticker: hold the value info above or below on the chart, and the points of space past it
   hold: Object.fromEntries(TICKERS.map(t => [t, { top: { on: false, pts: STEP[t] }, bottom: { on: false, pts: STEP[t] } }])), show: { TWAP: true, Bands: true, VWAP: true, EMA34: true, "Value area": true, "Collapse TPO": false, "Brad prints": true, Gaps: true, Singles: true, "High/low": false, "Prev open": false, "Prev close": false, "Prev POC": false, Trades: true },
   auto: true, size: { ES: 1, NQ: 1 }, note: "", edit: "", account: "" };
@@ -18,16 +19,27 @@ const LEGEND = ["TWAP", "Bands", "VWAP", "EMA34", "Value area"];
 state.panels = { "News": true, "Trend index": true, "Focus trades": true }; // under the chart, large screens only
 state.popup = "";
 // what the person chose to see is kept on this device
-const KEPT = "atms-view", keep = () => localStorage.setItem(KEPT, JSON.stringify({ show: state.show, panels: state.panels, hold: state.hold }));
-try { const v = JSON.parse(localStorage.getItem(KEPT)); for (const k of ["show", "panels"]) for (const n in state[k]) if (typeof v?.[k]?.[n] === "boolean") state[k][n] = v[k][n];
+// inside the grid each cell is its own chart and remembers its own ticker and time frame
+const cell = /^#cell=(p\.[A-Z]{2,5}|(?:\d\.)?[0-5])$/.exec(location.hash)?.[1];
+const KEPT = cell === undefined ? "atms-view" : `atms-cell-${cell}`, keep = () => localStorage.setItem(KEPT, JSON.stringify({ show: state.show, panels: state.panels, hold: state.hold, clip: state.clip,
+  ...(cell === undefined ? {} : { ticker: state.ticker, interval: state.interval, depth: state.depth, folded: state.folded, noms: state.noms }) }));
+if (cell !== undefined) { state.tab = "chart"; state.ticker = cell.startsWith("p.") ? cell.slice(2) : ["NQ", "ES", "RTY", "YM", "AMD", "NVDA"][cell.slice(-1)]; state.folded = true; }
+try { const v = JSON.parse(localStorage.getItem(KEPT));
+  if (cell !== undefined && v) { if (TICKERS.includes(v.ticker)) state.ticker = v.ticker; if ([1, 5, 10].includes(v.interval)) state.interval = v.interval; if (v.depth > 0 && v.depth <= SESSION) state.depth = v.depth; state.folded = v.folded !== false; state.noms = !!v.noms; }
+  if (typeof v?.clip?.on === "boolean" && v.clip.px >= 2 && v.clip.px <= 20) state.clip = { on: v.clip.on, px: +v.clip.px }; for (const k of ["show", "panels"]) for (const n in state[k]) if (typeof v?.[k]?.[n] === "boolean") state[k][n] = v[k][n];
   for (const n in state.hold) for (const side of ["top", "bottom"]) { const h = v?.hold?.[n]?.[side]; if (typeof h?.on === "boolean" && h.pts >= 0) state.hold[n][side] = { on: h.on, pts: +h.pts }; } } catch {}
 const panel = name => `<section class="panel"><h2>${name}</h2>${PANELS[name](data, data[state.ticker].counts)}</section>`;
 const toggles = (kind, group) => `<div class="studies">${seg(kind, Object.keys(group).map(k => [k, k]), k => group[k])}</div>`;
+// Named layouts for one chart: ticker, time frame and everything chosen about it, kept on this device.
+const SAVED = "atms-saved", saved = () => { try { return JSON.parse(localStorage.getItem(SAVED)) || {}; } catch { return {}; } };
+const PARTS = ["ticker", "interval", "depth", "show", "panels", "hold", "clip"];
+const safe = t => t.replace(/[&<>"]/g, ch => `&#${ch.charCodeAt(0)};`);
+const layoutList = () => `<h2>Layouts</h2><div class="layouts">${Object.keys(saved()).map(k => `<span class="pair"><button class="btn flat" data-lopen="${safe(k)}">${safe(k)}</button><button class="btn flat" data-ldrop="${safe(k)}" aria-label="Delete ${safe(k)}">\u00d7</button></span>`).join("")}<input id="lname" maxlength="20" placeholder="Name this layout" aria-label="Layout name"><button class="btn flat" data-lsave="1">Save</button></div>`;
 function popup() {
   if (!state.popup) return "";
   const inside = state.popup === "day"
     ? `<h2>Day information · ${state.ticker}</h2>${dayRows(data[state.ticker]).map(([k, v]) => `<div class="row"><span class="mute">${k}</span><b>${v}</b></div>`).join("")}`
-    : `<h2>On the chart</h2>${toggles("show", state.show)}<h2>Under the chart (large screens)</h2>${toggles("panel", state.panels)}`;
+    : `${cell === undefined ? layoutList() : ""}<h2>On the chart</h2>${toggles("show", state.show)}<h2>Under the chart (large screens)</h2>${toggles("panel", state.panels)}`;
   return `<div class="veil"><div class="pop card" role="dialog">${inside}<div class="actions"><button data-close="1">Close</button></div></div></div>`;
 }
 const wide = matchMedia("(min-width: 1000px)");
@@ -41,19 +53,31 @@ const tabs = () => `<div class="tabs">${TICKERS.map(t => `<button data-ticker="$
 const seg = (kind, items, on) => `<div class="seg">${items.map(([v, label]) => `<button data-${kind}="${v}" class="${on(v) ? "on" : ""}">${label}</button>`).join("")}</div>`;
 const last = d => d.bars[d.bars.length - 1];
 const holds = () => `<div class="holds">${[["top", "Top"], ["bottom", "Bottom"]].map(([side, name]) => { const h = state.hold[state.ticker][side];
-  return `<span>${name}</span>${seg("hold", [[side, "Hold"]], () => h.on)}<span class="step"><button data-margin="${side}:-1" aria-label="${name} margin down">\u25bc</button><output id="margin-${side}">${h.pts}</output><button data-margin="${side}:1" aria-label="${name} margin up">\u25b2</button></span>`; }).join("")}</div>`;
+  return `<span class="group"><span>${name}</span>${seg("hold", [[side, "Hold"]], () => h.on)}<span class="step"><button data-margin="${side}:-1" aria-label="${name} margin down">\u25bc</button><output id="margin-${side}">${h.pts}</output><button data-margin="${side}:1" aria-label="${name} margin up">\u25b2</button></span></span>`; }).join("")}<span class="group"><span>Left</span>${seg("clip", [["on", "Clip"]], () => state.clip.on)}<span class="step"><button data-px="-1" aria-label="narrower candles">\u25bc</button><output id="px">${state.clip.px}</output><button data-px="1" aria-label="wider candles">\u25b2</button></span></span></div>`;
 const change = d => last(d).c - d.bars[0].o;
 const stat = (label, value, cls = "") => `<div><small>${label}</small><b class="${cls}">${value}</b></div>`;
-const extreme = (s, pick) => { const v = pick(...s); return `${f(v)} at ${clock(s.indexOf(v))}`; };
+// Highs and lows of the day up to a minute: the level, how many times a new one was made, and when.
+const extremes = (s, upto) => {
+  const hi = { v: s[0], n: 0, at: 0 }, lo = { v: s[0], n: 0, at: 0 };
+  for (let i = 1; i <= upto; i++) { if (s[i] > hi.v) { hi.v = s[i]; hi.n++; hi.at = i; } if (s[i] < lo.v) { lo.v = s[i]; lo.n++; lo.at = i; } }
+  return { hi, lo };
+};
+const level = (name, e) => `${name} ${f(e.v)} · count ${e.n} · ${clock(e.at)}`;
+function scoreHead(minute) {
+  const n = market.up.length, m = minute === undefined ? n - 1 : Math.min(n - 1, minute), title = `<h2>Marketscore `;
+  if (m < 0) return `${title}<span class="key">No score kept for that day</span></h2>`;
+  const u = market.up[m], d = market.down[m];
+  return `${title}${minute === undefined ? "" : `<span class="key">${clock(m)}</span>`}<span class="key up">Upside ${f(u)}</span><span class="key down">Downside ${f(d)}</span><span class="key">Delta ${signed(u - d)}</span></h2>
+    <div class="extremes">${[["Upside", market.up, "up"], ["Downside", market.down, "down"]].map(([name, s, cls]) => { const e = extremes(s, m); return `<div class="${cls}"><small>${name}</small><span>${level("High", e.hi)}</span><span>${level("Low", e.lo)}</span></div>`; }).join("")}</div>`;
+}
 const sides = () => `<div class="ms">${[["Upside", market.up, "up"], ["Downside", market.down, "down"]].map(([name, s, cls]) =>
-  `<div class="${cls}"><small>${name}</small><b>${f(s[s.length - 1])}</b><i>High ${extreme(s, Math.max)}</i><i>Low ${extreme(s, Math.min)}</i></div>`).join("")}</div>`;
+  { const e = extremes(s, s.length - 1); return `<div class="${cls}"><small>${name}</small><b>${f(s[s.length - 1])}</b><i>${level("High", e.hi)}</i><i>${level("Low", e.lo)}</i></div>`; }).join("")}</div>`;
 function scoreStats() {
   const x = crossovers(market.up, market.down), n = market.up.length, within = m => x.filter(i => i >= n - m).length;
   const types = candleTypes(aggregate(data[state.ticker].bars, state.interval)), count = t => types.filter(v => v === t).length;
   return `<div class="stats">${stat(state.ticker, f(last(data[state.ticker]).c))}${stat("X-overs", x.length)}${stat("5 / 15 / 30 min", `${within(5)} / ${within(15)} / ${within(30)}`)}${stat("Blue / magenta", `${count(3)} / ${count(-3)}`)}${stat("Delta", signed(market.up[n - 1] - market.down[n - 1]))}</div>`;
 }
-const scorePanel = () => { const u = market.up.at(-1), d = market.down.at(-1);
-  return `<section class="panel"><h2>Marketscore <span class="key up">Upside ${f(u)}</span><span class="key down">Downside ${f(d)}</span><span class="key">Delta ${signed(u - d)}</span></h2>`; };
+const scorePanel = () => `<section class="panel"><div id="ms-head">${scoreHead()}</div>`;
 
 const made = (id, model, ticker, side, at, entry, risk) => { const way = side === "Long" ? 1 : -1;
   return { id, model, ticker, side, at, entry, stop: entry - way * risk, target: entry + way * risk * 1.5 }; };
@@ -84,7 +108,7 @@ const screens = {
   chart() {
     const d = data[state.ticker], move = change(d);
     return tabs() + `<header><b>${d.ticker}</b><span id="price">${f(last(d).c)}</span><span id="move" class="${tone(move)}">${signed(move)}</span><em>Sample data</em></header>
-      <div class="bar">${seg("interval", [[1, "1m"], [5, "5m"], [10, "10m"]], v => +v === state.interval)}${seg("depth", [[30, "30m"], [60, "1h"], [120, "2h"], [240, "4h"], [390, "Day"]], v => +v === state.depth)}${seg("zoom", [[1, "Zoom out"], [-1, "Zoom in"]], () => false)}${seg("price", [["in", "Price +"], ["out", "Price \u2212"], ["fit", "Fit price"]], () => false)}${seg("popup", [["day", "Day info"], ["settings", "Settings"]], () => false)}</div>
+      <div class="bar">${seg("interval", [[1, "1m"], [5, "5m"], [10, "10m"]], v => +v === state.interval)}${seg("depth", [[30, "30m"], [60, "1h"], [120, "2h"], [240, "4h"], [390, "Day"]], v => +v === state.depth)}${seg("zoom", [[1, "Zoom out"], [-1, "Zoom in"]], () => false)}${seg("price", [["in", "Price +"], ["out", "Price \u2212"], ["fit", "Fit price"]], () => false)}${cell === undefined ? "" : `<div class="seg"><button id="fold">Controls</button><button id="ms">Marketscore</button></div>`}<div class="seg"><button id="pop">Pop out</button></div>${seg("popup", [["day", "Day info"], ["settings", "Settings"]], () => false)}</div>
       <section class="panel"><div class="counts">${["C#", "P#"].map((n, i) => `<span>${n}: <b>${totals(d.counts)[i]}</b></span>`).join("")}</div>${holds()}<small id="ohlc"></small><canvas id="candles"></canvas><div class="legend">${LEGEND.map(n => `<button data-focus="${n}" class="${state.focus === n ? "on" : ""}"><i></i>${n}</button>`).join("")}</div></section>
       ${scorePanel()}<canvas id="score"></canvas>${scoreStats()}</section>
       ${wide.matches ? `<div class="under">${Object.keys(state.panels).filter(n => state.panels[n]).map(panel).join("")}</div>` : ""}${popup()}`;
@@ -136,49 +160,77 @@ async function act(action, account, value, done) {
   render();
 }
 // How many candles fit the chosen time span (never fewer than 10, so a 10 minute view is still a chart).
-const shape = () => ({ ...state, hold: state.hold[state.ticker], count: Math.max(10, Math.ceil(state.depth / state.interval)) });
+const shape = () => ({ ...state, cross: state.cross || (state.sync == null ? null : { minute: state.sync }), hold: state.hold[state.ticker], count: Math.max(10, Math.ceil(state.depth / state.interval)) });
 function draw() {
   const c = document.getElementById("candles"), s = document.getElementById("score"); if (!s) return;
-  if (!c) return drawScore(s, market);
-  const d = data[state.ticker], view = shape(), all = series(d, state.interval), [, z] = windowOf(all.length, view.count, state.pan), b = all[z - 1];
-  const shown = drawCandles(c, d, view); state.step = shown.step;
-  drawScore(s, market, shown.from, shown.to, shown.inset);
+  const head = document.getElementById("ms-head");
+  // the score's own time under the finger; a crosshair from the candles uses that candle's minute
+  const under = (from, to, inset) => Math.floor(from + state.cross.x / (s.clientWidth - AXIS - inset) * (to - from));
+  if (!c) {
+    const m = state.cross ? Math.max(0, Math.min(market.up.length - 1, under(0, market.up.length, 0))) : undefined;
+    if (head) head.innerHTML = scoreHead(m);
+    return drawScore(s, market, 0, market.up.length, 0, state.cross?.x);
+  }
+  const d = data[state.ticker], view = shape(), all = series(d, state.interval), shown = drawCandles(c, d, view), [, z] = windowOf(all.length, shown.count, state.pan), b = all[z - 1];
+  state.step = shown.step; state.shown = shown.count;
+  drawScore(s, market, shown.from, shown.to, shown.inset, shown.crossX);
+  tell(state.cross ? shown.crossMinute ?? null : null);
+  head.innerHTML = scoreHead(!state.cross ? (state.sync == null ? undefined : shown.crossMinute) : state.cross.y == null ? Math.max(shown.from, Math.min(shown.to - 1, under(shown.from, shown.to, shown.inset))) : shown.crossMinute);
   document.getElementById("ohlc").textContent = `${clock(b.from % SESSION)}  O ${f(b.o)} H ${f(b.h)} L ${f(b.l)} C ${f(b.c)}`;
   document.getElementById("price").textContent = f(last(d).c);
   const move = change(d), m = document.getElementById("move");
   m.textContent = signed(move); m.className = tone(move);
 }
+const bus = cell === undefined ? null : new BroadcastChannel("atms-cross");
+let told = null;
+function tell(minute) { if (bus && minute !== told) bus.postMessage(told = minute); }
+if (bus) bus.onmessage = e => { state.sync = e.data; state.cross = null; told = null; draw(); };
 function render() {
   root.innerHTML = screens[state.tab]();
   for (const b of nav.children) b.classList.toggle("on", b.dataset.tab === state.tab);
+  document.body.classList.toggle("folded", !!state.folded); document.body.classList.toggle("noms", !!state.noms);
   draw(); drag();
 }
 // Drag sideways for earlier candles, up or down to move the prices, on the price numbers to stretch them.
+// A tap puts up the crosshair (a mouse only has to hover); drag it with a finger, tap again to put it away.
 function drag() {
-  const c = document.getElementById("candles"); if (!c) return;
+  const c = document.getElementById("candles"), s = document.getElementById("score");
+  if (c) touchable(c, false);
+  if (s) touchable(s, true);
+}
+// On the score a finger only scrubs: there is no price to move and the time span follows the candles.
+function touchable(c, score) {
   let from = null;
-  const onScale = x => x - c.getBoundingClientRect().left > c.clientWidth - AXIS, own = () => state.zoomY !== 1 || state.offY !== 0;
-  // a finger still scrolls the page, except on the price numbers or once the person has set their own scale
-  c.addEventListener("touchstart", e => { if (own() || onScale(e.touches[0].clientX)) e.preventDefault(); }, { passive: false });
-  c.onpointerdown = e => { from = { x: e.clientX, y: e.clientY, pan: state.pan, zoomY: state.zoomY, offY: state.offY, scale: onScale(e.clientX), lift: own() }; c.setPointerCapture(e.pointerId); };
+  const spot = e => { const r = c.getBoundingClientRect(); return { x: e.clientX - r.left, y: score ? null : e.clientY - r.top }; };
+  const onScale = x => !score && x - c.getBoundingClientRect().left > c.clientWidth - AXIS, own = () => state.zoomY !== 1 || state.offY !== 0;
+  // a finger still scrolls the page, except on the price numbers, on the crosshair or once the person has set their own scale
+  c.addEventListener("touchstart", e => { if (!score && (own() || state.cross || onScale(e.touches[0].clientX))) e.preventDefault(); }, { passive: false });
+  c.onpointerdown = e => { from = { x: e.clientX, y: e.clientY, pan: state.pan, zoomY: state.zoomY, offY: state.offY, scale: onScale(e.clientX), lift: own(), moved: false, touch: e.pointerType !== "mouse", had: !!state.cross }; c.setPointerCapture(e.pointerId); };
   c.onpointermove = e => {
-    if (!from) return;
-    const dy = e.clientY - from.y;
+    if (e.pointerType === "mouse") state.cross = onScale(e.clientX) ? null : spot(e);
+    if (!from) return e.pointerType === "mouse" && draw();
+    const dx = e.clientX - from.x, dy = e.clientY - from.y;
+    from.moved ||= Math.abs(dx) > 6 || Math.abs(dy) > 6;
+    if (!from.moved) return;
     if (from.scale) state.zoomY = stretch(from.zoomY * Math.exp(dy / 150));
-    else {
-      const max = series(data[state.ticker], state.interval).length - shape().count;
-      state.pan = Math.max(0, Math.min(max, from.pan + Math.round((e.clientX - from.x) / state.step)));
+    else if (from.touch && (score || from.had)) state.cross = spot(e);
+    else if (!score) {
+      const max = series(data[state.ticker], state.interval).length - state.shown;
+      state.pan = Math.max(0, Math.min(max, from.pan + Math.round(dx / state.step)));
       // a small wobble while dragging sideways leaves the fit alone
       if (from.lift ||= Math.abs(dy) > 12) state.offY = from.offY + dy / (c.clientHeight - FOOT) * state.zoomY;
     }
     draw();
   };
-  c.onpointerup = c.onpointercancel = () => from = null;
+  c.onpointerup = e => { if (from?.touch && !from.moved && !from.scale) { state.cross = from.had ? null : spot(e); draw(); } from = null; };
+  c.onpointercancel = () => from = null;
+  c.onpointerleave = e => { if (e.pointerType === "mouse" && state.cross) { state.cross = null; draw(); } };
   c.ondblclick = e => { if (onScale(e.clientX)) { fitPrice(); draw(); } };
 }
 function enter() {
   nav.hidden = false;
-  nav.innerHTML = Object.entries(SECTIONS).map(([k, v]) => `<button data-tab="${k}">${v}</button>`).join("");
+  nav.innerHTML = Object.entries(SECTIONS).map(([k, v]) => `<button data-tab="${k}">${v}</button>`).join("") +
+    (window === top ? `<a href="grid.html">Grid</a><a href="./">Views</a>` : ""); // back to the opening screen; a view frame has its own menu
   render();
 }
 
@@ -198,7 +250,7 @@ function trade(what, id) {
 }
 
 const SPANS = [30, 60, 120, 240, SESSION]; // never more than one day of candles
-function span(depth) { state.depth = depth; state.pan = 0; }
+function span(depth) { state.depth = depth; state.pan = 0; state.clip.on = false; keep(); } // asked for a span: show all of it
 const stretch = z => Math.max(.05, Math.min(8, z)), fitPrice = () => { state.zoomY = 1; state.offY = 0; };
 document.addEventListener("click", async e => {
   if (e.target.classList.contains("veil")) { state.popup = ""; return render(); } // a tap outside puts it away
@@ -238,6 +290,8 @@ document.addEventListener("click", async e => {
   else if (d.ticker) { fitPrice(); state.ticker = d.ticker; state.pan = 0; }
   else if (d.hold) { const h = state.hold[state.ticker][d.hold]; h.on = !h.on; fitPrice(); keep(); }
   else if (d.margin) { const [side, by] = d.margin.split(":"), h = state.hold[state.ticker][side]; h.pts = Math.max(0, h.pts + by * STEP[state.ticker]); fitPrice(); keep(); }
+  else if (d.clip) { state.clip.on = !state.clip.on; state.pan = 0; keep(); }
+  else if (d.px) { state.clip = { on: true, px: Math.max(2, Math.min(20, state.clip.px + +d.px)) }; keep(); }
   else if (d.price === "fit") fitPrice();
   else if (d.price) state.zoomY = stretch(state.zoomY * (d.price === "in" ? 1 / 1.4 : 1.4));
   else if (d.depth) span(+d.depth);
@@ -245,12 +299,23 @@ document.addEventListener("click", async e => {
   else if (d.show) { state.show[d.show] = !state.show[d.show]; keep(); }
   else if (d.panel) { state.panels[d.panel] = !state.panels[d.panel]; keep(); }
   else if (d.popup) state.popup = d.popup;
+  else if (d.lsave) { const k = document.getElementById("lname").value.trim(); if (!k) return; localStorage.setItem(SAVED, JSON.stringify({ ...saved(), [k]: Object.fromEntries(PARTS.map(p => [p, state[p]])) })); }
+  else if (d.ldrop !== undefined) { const all = saved(); delete all[d.ldrop]; localStorage.setItem(SAVED, JSON.stringify(all)); }
+  else if (d.lopen !== undefined) { const v = saved()[d.lopen]; if (!v) return; for (const p of PARTS) if (v[p] !== undefined) state[p] = structuredClone(v[p]); state.pan = 0; state.popup = ""; fitPrice(); keep(); }
   else if (d.focus) state.focus = state.focus === d.focus ? "" : d.focus;
   else if (d.size) { state.size[d.size] = Math.max(0, Math.min(10, state.size[d.size] + +d.by)); state.note = `${d.size} set to ${state.size[d.size]} on this screen only.` + NOTHING; }
   else if (b.id === "auto") { state.auto = !state.auto; state.note = `Auto trading ${state.auto ? "on" : "off"} on this screen only.` + NOTHING; }
   else if (b.id === "close") state.note = "Close." + NOTHING;
   else if (b.id === "stop") state.note = "Stop all trading." + NOTHING;
+  else if (b.id === "fold") state.folded = !state.folded;
+  else if (b.id === "ms") state.noms = !state.noms;
+  else if (b.id === "pop") { // its own window, starting as this chart looks now
+    localStorage.setItem(`atms-cell-p.${state.ticker}`, JSON.stringify({ show: state.show, panels: state.panels, hold: state.hold, clip: state.clip, ticker: state.ticker, interval: state.interval, depth: state.depth, folded: true, noms: state.noms }));
+    return window.open(`index.html#cell=p.${state.ticker}`, `atms-${state.ticker}`, "popup,width=900,height=700");
+  }
   else return;
+  if (cell !== undefined) keep();
+  state.cross = null;
   render();
 });
 // trade cards update in place, so a stop being typed is not wiped
@@ -268,8 +333,9 @@ wide.addEventListener("change", () => { if (!nav.hidden) render(); });
 root.innerHTML = `<div class="signin"><img src="icon-192.png" alt=""><button class="btn" id="signin">Sign in with Face ID</button>
   <details><summary>I have an invite</summary><input id="invite" autocomplete="off" autocapitalize="off" placeholder="Invite code"><button class="btn flat" id="enrol">Set up this phone</button></details>
   <p id="msg" class="mute" role="status"></p><button class="btn flat" id="demo">Open the app</button>
-  <p class="views">${VIEWS.map(([id, name]) => `<a class="btn flat" href="view.html#${id}">${name}</a>`).join("")}</p></div>`;
+  <p class="views">${VIEWS.map(([id, name]) => `<a class="btn flat" href="view.html#${id}">${name}</a>`).join("")}<a class="btn flat" href="grid.html">Chart grid</a></p></div>`;
 const msg = t => document.getElementById("msg").textContent = t;
 setTimeout(() => { const s = document.getElementById("splash"); if (!s) return; s.className = "gone"; setTimeout(() => s.remove(), 600); }, 1000);
-if (location.hash === "#open") { document.getElementById("splash").remove(); enter(); } // inside a view frame
+if (cell !== undefined) document.body.classList.add("cell");
+if (location.hash === "#open" || cell !== undefined) { document.getElementById("splash").remove(); enter(); } // inside a view frame
 if (navigator.serviceWorker) navigator.serviceWorker.register("sw.js").catch(() => {});
