@@ -1,8 +1,8 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src wss://atms-api.slh1.com">
-<title>ATMS</title>
-<body style="font-family:-apple-system,Helvetica;background:#0b0f1c;color:#e9eef7;text-align:center;padding:40px 20px">
-<h1>ATMS</h1><p>Connection test only. Nothing here can trade.</p>
-<button id="b" style="font-size:22px;padding:14px 28px">Send test message</button>
-<pre id="o" style="font-size:15px;white-space:pre-wrap;word-break:break-all;text-align:left"></pre>
-<script src="socket.io.min.js"></script><script src="config.js"></script><script src="seal.js"></script><script src="app.js"></script>
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex"><meta name="theme-color" content="#0b0f1c">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' wss://atms-api.slh1.com; base-uri 'none'; form-action 'none'">
+<title>ATMS</title><link rel="stylesheet" href="style.css"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png"></head>
+<body><div id="splash" aria-hidden="true"><img src="icon-192.png" alt=""><strong>ATMS</strong><span>Automated Trading Marketscore System</span></div>
+<main id="root"><p class="mute center">Loading... If this stays, close the app and open it again.</p></main><nav hidden></nav>
+<script src="socket.io.min.js"></script><script src="config.js"></script><script src="seal.js"></script><script type="module" src="app.js"></script></body></html>
